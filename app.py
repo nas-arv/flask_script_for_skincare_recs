@@ -2,18 +2,25 @@ import pandas as pd
 import torch
 from flask import Flask, request, jsonify
 import joblib
-# from model_classes import SDCNv3
+from model_classes import SDCNv3, sparse_feature_sizes
+
+# todo: connect with model classes, make sure it works?
 
 app = Flask(__name__)
 
-model = None # SDCNV3 etc.. the one dled from colab
-# model.load_state_dict(torch.load('best_model.pth', map_user='cpu'))
-# model.eval()
+model = SDCNv3(sparse_feature_sizes=sparse_feature_sizes,
+               num_dense_features=7,
+               embedding_dim=32)
+model.load_state_dict(torch.load('best_model.pth', map_user='cpu'))
+model.eval()
 
 encoders = joblib.load('label_encoders.joblib')
 scaler = joblib.load('scaler.joblib')
 
-products = pd.read_csv("products_info_edited.csv") # put the latest edited csv here
+sparse_features = ['skin_tone', 'skin_type', 'product_name', 'brand_name', 'highlights', 'secondary_category', 'tertiary_category']
+dense_features = ['total_feedback_count', 'total_neg_feedback_count', 'total_pos_feedback_count', 'price_usd', 'loves_count', 'reviews', 'size']
+
+products = pd.read_csv("product_info_edited.csv")
 
 # function for translating
 def transform_for_inference(df):
@@ -21,40 +28,59 @@ def transform_for_inference(df):
         df[feat] = df[feat].apply(lambda x: le.transform([x])[0]
                                   if x in le.classes_
                                   else 0)
-        dense_feats = ['price_usd', ...]
+        dense_feats = ['total_feedback_count', 'total_neg_feedback_count', 'total_pos_feedback_count', 'price_usd',
+                        'loves_count', 'reviews', 'size']
         df[dense_feats] = scaler.transform(df[dense_feats])
         return df
 
+def prepare_inputs(df):
+    # replaces the one from colab
+    sparse_inputs = []
+    for feat in sparse_features:
+        sparse_inputs.append(torch.tensor(df[feat].values, dtype=torch.long))
+    dense_input = torch.tensor(df[dense_features].values, dtype=torch.float32)
+    return sparse_inputs, dense_input
+
 @app.route('/recommend', methods=['POST'])
 def recommend():
-    user_data = request.json # the data from the user questionnaire that will be saved as json
+    try:
+        user_data = request.json  # data will be given from android app
 
-    # category filtering for secondary_category: for the product the user chooses
-    filtered_products = products[products['secondary_category']
-    .str.contains(user_data['requested_type'], case=False)].copy()
+        # filter by product type user wants
+        filtered_products = products[products['secondary_category'].str.contains(
+            user_data['requested_type'], case=False, na=False
+        )].copy()
 
-    if filtered_products.empty:
-        return jsonify({"status": "error", "message": "no products found"})
+        if filtered_products.empty:
+            return jsonify({"status": "error", "message": "No products found in this category"})
 
-    # fill the user's answers across all the filtered rows
-    for feat in ['skin_tone', 'skin_type', ...]:
-        filtered_products[feat] = user_data[feat]
+        # add user answers to rows
+        # put other columns that are user decided
+        for feat in ['skin_tone', 'skin_type']:
+            filtered_products[feat] = user_data[feat]
 
-    # preprocessing
-    processed_df = transform_for_inference(filtered_products)
+        # transform data fro model
+        processed_df = transform_for_inference(filtered_products)
 
-    # inference
-    s_input, d_input, _ = prepare_inputs(processed_df, sparse_features, dense_features, 'cpu')
-    with torch.no_grad():
-        y_final, _, _ = model(s_input, d_input)
+        # convert to tensors
+        s_input, d_input = prepare_inputs(processed_df)
 
-    # ranking
-    filtered_products['score'] = y_final.numpy()
-    top_5 = filtered_products.sort_values(by='score', ascending=False).head(5)
+        # model prediction
+        with torch.no_grad():
+            y_final, _, _ = model(s_input, d_input)
 
-    # return results to app
-    results = top_5[['product_name', 'brand_name', 'highlights']].to_dict(orient='records')
-    return jsonify({"status": "success", "recommendations": results})
+        # rank, format results
+        # if there's only 1 product, y_final might be a scalar, we need a numpy array
+        scores = y_final.numpy() if len(filtered_products) > 1 else [y_final.item()]
+        filtered_products['score'] = scores
+
+        top_5 = filtered_products.sort_values(by='score', ascending=False).head(5)
+
+        results = top_5[['product_name', 'brand_name', 'highlights']].to_dict(orient='records')
+        return jsonify({"status": "success", "recommendations": results})
+
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)})
 
 # start server on local IP
 if __name__ == '__main__':
