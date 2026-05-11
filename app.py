@@ -1,17 +1,24 @@
+from http.client import responses
+
 import pandas as pd
 import torch
 from flask import Flask, request, jsonify
 import joblib
-from model_classes import SDCNv3, sparse_feature_sizes
+from model_classes import SDCNv3, device
 
 # todo: connect with model classes, make sure it works?
 
 app = Flask(__name__)
 
+# taken manually from colab
+sparse_feature_sizes = [15, 5, 1845, 129, 1340, 10, 24]
+
 model = SDCNv3(sparse_feature_sizes=sparse_feature_sizes,
                num_dense_features=7,
                embedding_dim=32)
-model.load_state_dict(torch.load('best_model.pth', map_user='cpu'))
+model.load_state_dict(
+    torch.load('best_model.pth', map_location=device)
+)
 model.eval()
 
 encoders = joblib.load('label_encoders.joblib')
@@ -44,7 +51,9 @@ def prepare_inputs(df):
 @app.route('/recommend', methods=['POST'])
 def recommend():
     try:
+        print("Request received")
         user_data = request.json  # data will be given from android app
+        print(f"Data from Android: {user_data}")
 
         # filter by product type user wants
         filtered_products = products[products['secondary_category'].str.contains(
@@ -77,9 +86,11 @@ def recommend():
         top_5 = filtered_products.sort_values(by='score', ascending=False).head(5)
 
         results = top_5[['product_name', 'brand_name', 'highlights']].to_dict(orient='records')
+        print(results)
         return jsonify({"status": "success", "recommendations": results})
 
     except Exception as e:
+
         return jsonify({"status": "error", "message": str(e)})
 
 # start server on local IP

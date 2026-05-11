@@ -17,90 +17,92 @@ from sklearn.metrics import roc_auc_score, log_loss
 # -------------------------
 # Utilities and setup
 # -------------------------
-def set_seed(seed=42):
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-    torch.cuda.manual_seed_all(seed)
-    torch.backends.cudnn.deterministic = True
-    torch.backends.cudnn.benchmark = False
-
-set_seed(42)
-device = 'cuda' if torch.cuda.is_available() else 'cpu'
-if device != 'cuda':
-    raise RuntimeError("This code is intended to run on GPU, but CUDA is not available.")
-print("Using device:", device)
+# def set_seed(seed=42):
+#     random.seed(seed)
+#     np.random.seed(seed)
+#     torch.manual_seed(seed)
+#     torch.cuda.manual_seed_all(seed)
+#     torch.backends.cudnn.deterministic = True
+#     torch.backends.cudnn.benchmark = False
+#
+# # set_seed(42)
+# device = 'cuda' if torch.cuda.is_available() else 'cpu'
+# if device != 'cuda':
+#     raise RuntimeError("This code is intended to run on GPU, but CUDA is not available.")
+# print("Using device:", device)
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+print(f"Flask is running on: {device}")
 
 # -------------------------
 # Data loading & preprocessing
 # -------------------------
-CSV_PATH = "/content/drive/MyDrive/Colab Notebooks/thesis/skincaredataset.csv"  # change if needed
-
-print("Loading preview...")
-df_preview = pd.read_csv(CSV_PATH, sep=',', nrows=5) # no | as a separator; change
-print(df_preview)
-print("Columns:", list(df_preview.columns))
-
-df = pd.read_csv(CSV_PATH, na_values=['', '-1'])
-print("Full dataframe shape:", df.shape)
-
-# Drop uid if present
-df = df.drop(columns=['uid'], errors='ignore')
-
-# Feature lists (copied/adapted from your snippet) change this
-sparse_features = [
-    'skin_tone', 'skin_type', 'product_name', 'brand_name', 'highlights',
-    'secondary_category', 'tertiary_category'
-]
-dense_features = [
-     'total_feedback_count', 'total_neg_feedback_count', 'total_pos_feedback_count', 'price_usd',
-    'loves_count', 'reviews', 'size'
-]
-target_col = 'is_recommended' # changed
-
-# Preprocessing
-# Sparse: fillna + label encode
-label_encoders = {}
-vocab_sizes = []
-for feat in sparse_features:
-    df[feat] = df[feat].fillna('missing').astype(str)
-    le = LabelEncoder()
-    df[feat] = le.fit_transform(df[feat])
-    label_encoders[feat] = le
-    vocab_sizes.append(df[feat].nunique())
-
-# Dense: scale
-scaler = StandardScaler()
-df[dense_features] = scaler.fit_transform(df[dense_features])
-
-# Train/val/test split
-train_val, test = train_test_split(df, test_size=0.2, random_state=42, stratify=df[target_col])
-train, val = train_test_split(train_val, test_size=0.2, random_state=42, stratify=train_val[target_col])
-
-print("Train/Val/Test shapes:", train.shape, val.shape, test.shape)
-
-# Dataset with both sparse and dense
-class TabularDataset(Dataset):
-    def __init__(self, df, sparse_feats: List[str], dense_feats: List[str], target: str):
-        self.sparse = df[sparse_feats].values.astype(np.int64)
-        self.dense = df[dense_feats].values.astype(np.float32) if len(dense_feats) > 0 else None
-        self.y = df[target].values.astype(np.float32)
-
-    def __len__(self):
-        return len(self.y)
-
-    def __getitem__(self, idx):
-        item = {
-            'sparse': torch.tensor(self.sparse[idx], dtype=torch.long),
-            'y': torch.tensor(self.y[idx], dtype=torch.float32)
-        }
-        if self.dense is not None:
-            item['dense'] = torch.tensor(self.dense[idx], dtype=torch.float32)
-        return item
-
-train_ds = TabularDataset(train, sparse_features, dense_features, target_col)
-val_ds = TabularDataset(val, sparse_features, dense_features, target_col)
-test_ds = TabularDataset(test, sparse_features, dense_features, target_col)
+# CSV_PATH = "/content/drive/MyDrive/Colab Notebooks/thesis/skincaredataset.csv"  # change if needed
+#
+# print("Loading preview...")
+# df_preview = pd.read_csv(CSV_PATH, sep=',', nrows=5) # no | as a separator; change
+# print(df_preview)
+# print("Columns:", list(df_preview.columns))
+#
+# df = pd.read_csv(CSV_PATH, na_values=['', '-1'])
+# print("Full dataframe shape:", df.shape)
+#
+# # Drop uid if present
+# df = df.drop(columns=['uid'], errors='ignore')
+#
+## Feature lists (copied/adapted from your snippet) change this
+# sparse_features = [
+#     'skin_tone', 'skin_type', 'product_name', 'brand_name', 'highlights',
+#     'secondary_category', 'tertiary_category'
+# ]
+# dense_features = [
+#      'total_feedback_count', 'total_neg_feedback_count', 'total_pos_feedback_count', 'price_usd',
+#     'loves_count', 'reviews', 'size'
+# ]
+# target_col = 'is_recommended' # changed
+#
+# # Preprocessing
+# # Sparse: fillna + label encode
+# label_encoders = {}
+# vocab_sizes = []
+# for feat in sparse_features:
+#     df[feat] = df[feat].fillna('missing').astype(str)
+#     le = LabelEncoder()
+#     df[feat] = le.fit_transform(df[feat])
+#     label_encoders[feat] = le
+#     vocab_sizes.append(df[feat].nunique())
+#
+# # Dense: scale
+# scaler = StandardScaler()
+# df[dense_features] = scaler.fit_transform(df[dense_features])
+#
+# # Train/val/test split
+# train_val, test = train_test_split(df, test_size=0.2, random_state=42, stratify=df[target_col])
+# train, val = train_test_split(train_val, test_size=0.2, random_state=42, stratify=train_val[target_col])
+#
+# print("Train/Val/Test shapes:", train.shape, val.shape, test.shape)
+#
+# # Dataset with both sparse and dense
+# class TabularDataset(Dataset):
+#     def __init__(self, df, sparse_feats: List[str], dense_feats: List[str], target: str):
+#         self.sparse = df[sparse_feats].values.astype(np.int64)
+#         self.dense = df[dense_feats].values.astype(np.float32) if len(dense_feats) > 0 else None
+#         self.y = df[target].values.astype(np.float32)
+#
+#     def __len__(self):
+#         return len(self.y)
+#
+#     def __getitem__(self, idx):
+#         item = {
+#             'sparse': torch.tensor(self.sparse[idx], dtype=torch.long),
+#             'y': torch.tensor(self.y[idx], dtype=torch.float32)
+#         }
+#         if self.dense is not None:
+#             item['dense'] = torch.tensor(self.dense[idx], dtype=torch.float32)
+#         return item
+#
+# train_ds = TabularDataset(train, sparse_features, dense_features, target_col)
+# val_ds = TabularDataset(val, sparse_features, dense_features, target_col)
+# test_ds = TabularDataset(test, sparse_features, dense_features, target_col)
 
 
 # IMPROVED SDCNv3 Implementation with Training Stability
@@ -282,163 +284,163 @@ class StableTriBCELoss(nn.Module):
 
         return total_loss
 
-# Prepare model inputs
-def prepare_inputs(df, sparse_features, dense_features, device):
-    sparse_inputs = []
-    for feat in sparse_features:
-        sparse_inputs.append(torch.tensor(df[feat].values, dtype=torch.long).to(device))
-
-    dense_input = torch.tensor(df[dense_features].values, dtype=torch.float32).to(device)
-    labels = torch.tensor(df[target_col].values, dtype=torch.float32).to(device).flatten()
-
-    return sparse_inputs, dense_input, labels
-
+# # Prepare model inputs
+# def prepare_inputs(df, sparse_features, dense_features, device):
+#     sparse_inputs = []
+#     for feat in sparse_features:
+#         sparse_inputs.append(torch.tensor(df[feat].values, dtype=torch.long).to(device))
+#
+#     dense_input = torch.tensor(df[dense_features].values, dtype=torch.float32).to(device)
+#     labels = torch.tensor(df[target_col].values, dtype=torch.float32).to(device).flatten()
+#
+#     return sparse_inputs, dense_input, labels
+#
 # Get sparse feature sizes
-sparse_feature_sizes = [df[feat].nunique() for feat in sparse_features]
-num_dense_features = len(dense_features)
+# sparse_feature_sizes = [df[feat].nunique() for feat in sparse_features]
+# num_dense_features = len(dense_features)
 
-print(f"Sparse features: {len(sparse_features)}, Dense features: {num_dense_features}")
-print(f"Embedding dimension: 16 (reduced for stability)")
-print(f"Total input dimension: {(len(sparse_features) + num_dense_features) * 32}")
-
-# Prepare data
-train_sparse, train_dense, y_train = prepare_inputs(train, sparse_features, dense_features, device)
-val_sparse, val_dense, y_val = prepare_inputs(val, sparse_features, dense_features, device)
-test_sparse, test_dense, y_test = prepare_inputs(test, sparse_features, dense_features, device)
-
-# Initialize model with smaller architecture
-model = SDCNv3(
-    sparse_feature_sizes=sparse_feature_sizes,
-    num_dense_features=num_dense_features,
-    embedding_dim=32,  # Reduced for stability
-    scn_layers=2,      # Reduced layers
-    dcn_layers=2,      # Reduced layers
-    dropout=0.1
-)
-
-print(f"Model initialized with stability improvements:")
-print(f"- Embedding dim: 16")
-print(f"- SCNv3 layers: 2")
-print(f"- DCNv3 layers: 2")
-print(f"- Better initialization")
-print(f"- Layer normalization")
-print(f"- Gradient scaling")
-
-criterion = StableTriBCELoss(alpha=0.2)
-optimizer = torch.optim.Adam(model.parameters(), lr=0.001, weight_decay=1e-5)  # Smaller LR, AdamW
-scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='max', factor=0.5, patience=2)
-
-# Improved training function with gradient clipping
-def train_model_stable(model, train_sparse, train_dense, y_train, val_sparse, val_dense, y_val,
-                      epochs=7, batch_size=2086, patience=3):  # Smaller batch size
-    best_val_auc = 0
-    patience_counter = 0
-    best_model_state = None
-
-    num_samples = len(y_train)
-
-    for epoch in range(epochs):
-        model.train()
-        total_loss = 0
-        num_batches = 0
-
-        indices = torch.randperm(num_samples)
-
-        for i in range(0, num_samples, batch_size):
-            batch_indices = indices[i:i + batch_size]
-
-            batch_sparse = [sparse[batch_indices] for sparse in train_sparse]
-            batch_dense = train_dense[batch_indices]
-            batch_y = y_train[batch_indices]
-
-            optimizer.zero_grad()
-
-            y_final, y_s, y_d = model(batch_sparse, batch_dense)
-            loss = criterion(y_final, y_s, y_d, batch_y)
-
-            loss.backward()
-
-            # Gradient clipping for stability
-            optimizer.step()
-
-            total_loss += loss.item()
-            num_batches += 1
-
-        # Validation
-        model.eval()
-        with torch.no_grad():
-            val_preds = []
-            for i in range(0, len(y_val), batch_size):
-                batch_sparse = [sparse[i:i + batch_size] for sparse in val_sparse]
-                batch_dense = val_dense[i:i + batch_size]
-                y_final, _, _ = model(batch_sparse, batch_dense)
-                val_preds.append(y_final)
-
-            val_preds = torch.cat(val_preds)
-            val_auc = roc_auc_score(y_val.cpu().numpy(), val_preds.cpu().numpy())
-            val_logloss = log_loss(y_val.cpu().numpy(), val_preds.cpu().numpy())
-
-        avg_loss = total_loss / num_batches
-        current_lr = optimizer.param_groups[0]['lr']
-
-        print(f"Epoch {epoch+1}/{epochs} - Loss: {avg_loss:.4f}, Val AUC: {val_auc:.4f}, Val LogLoss: {val_logloss:.4f}, LR: {current_lr:.6f}")
-
-        scheduler.step(val_auc)
-
-        # Early stopping
-        if val_auc > best_val_auc:
-            best_val_auc = val_auc
-            best_model_state = model.state_dict()
-            patience_counter = 0
-            print(f"  New best validation AUC: {val_auc:.4f}")
-        else:
-            patience_counter += 1
-            print(f"  No improvement ({patience_counter}/{patience})")
-
-        if patience_counter >= patience:
-            print(f"Early stopping at epoch {epoch+1}")
-            break
-
-    if best_model_state is not None:
-        model.load_state_dict(best_model_state)
-        print(f"Loaded best model with validation AUC: {best_val_auc:.4f}")
-
-    return model, best_val_auc
-
-# Evaluation function
-def evaluate_model(model, test_sparse, test_dense, y_test, batch_size=2086):
-    model.eval()
-    with torch.no_grad():
-        test_preds = []
-        for i in range(0, len(y_test), batch_size):
-            batch_sparse = [sparse[i:i + batch_size] for sparse in test_sparse]
-            batch_dense = test_dense[i:i + batch_size]
-            y_final, _, _ = model(batch_sparse, batch_dense)
-            test_preds.append(y_final)
-
-        test_preds = torch.cat(test_preds)
-        auc = roc_auc_score(y_test.cpu().numpy(), test_preds.cpu().numpy())
-        logloss = log_loss(y_test.cpu().numpy(), test_preds.cpu().numpy())
-
-    return auc, logloss
-
-# Train the model with stability improvements
-print("\nTraining SDCNv3 with STABILITY IMPROVEMENTS...")
-model, best_val_auc = train_model_stable(
-    model, train_sparse, train_dense, y_train, val_sparse, val_dense, y_val,
-    epochs=8, batch_size=2086, patience=3
-)
-
-# Evaluate on test set
-print("\nEvaluating SDCNv3 on test set...")
-test_auc, test_logloss = evaluate_model(model, test_sparse, test_dense, y_test)
-print(f"SDCNv3 Test Results:")
-print(f"AUC: {test_auc:.4f}")
-print(f"LogLoss: {test_logloss:.4f}")
-print(f"Best Validation AUC: {best_val_auc:.4f}")
-
-print("\n" + "="*60)
-print("STABLE SDCNv3 TRAINING COMPLETE")
-print("="*60)
-print(f"Final Test AUC: {test_auc:.4f}")
-print(f"Final Test LogLoss: {test_logloss:.4f}")
+# print(f"Sparse features: {len(sparse_features)}, Dense features: {num_dense_features}")
+# print(f"Embedding dimension: 16 (reduced for stability)")
+# print(f"Total input dimension: {(len(sparse_features) + num_dense_features) * 32}")
+#
+# # Prepare data
+# train_sparse, train_dense, y_train = prepare_inputs(train, sparse_features, dense_features, device)
+# val_sparse, val_dense, y_val = prepare_inputs(val, sparse_features, dense_features, device)
+# test_sparse, test_dense, y_test = prepare_inputs(test, sparse_features, dense_features, device)
+#
+# # Initialize model with smaller architecture
+# model = SDCNv3(
+#     sparse_feature_sizes=sparse_feature_sizes,
+#     num_dense_features=num_dense_features,
+#     embedding_dim=32,  # Reduced for stability
+#     scn_layers=2,      # Reduced layers
+#     dcn_layers=2,      # Reduced layers
+#     dropout=0.1
+# )
+#
+# print(f"Model initialized with stability improvements:")
+# print(f"- Embedding dim: 16")
+# print(f"- SCNv3 layers: 2")
+# print(f"- DCNv3 layers: 2")
+# print(f"- Better initialization")
+# print(f"- Layer normalization")
+# print(f"- Gradient scaling")
+#
+# criterion = StableTriBCELoss(alpha=0.2)
+# optimizer = torch.optim.Adam(model.parameters(), lr=0.001, weight_decay=1e-5)  # Smaller LR, AdamW
+# scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode='max', factor=0.5, patience=2)
+#
+# # Improved training function with gradient clipping
+# def train_model_stable(model, train_sparse, train_dense, y_train, val_sparse, val_dense, y_val,
+#                       epochs=7, batch_size=2086, patience=3):  # Smaller batch size
+#     best_val_auc = 0
+#     patience_counter = 0
+#     best_model_state = None
+#
+#     num_samples = len(y_train)
+#
+#     for epoch in range(epochs):
+#         model.train()
+#         total_loss = 0
+#         num_batches = 0
+#
+#         indices = torch.randperm(num_samples)
+#
+#         for i in range(0, num_samples, batch_size):
+#             batch_indices = indices[i:i + batch_size]
+#
+#             batch_sparse = [sparse[batch_indices] for sparse in train_sparse]
+#             batch_dense = train_dense[batch_indices]
+#             batch_y = y_train[batch_indices]
+#
+#             optimizer.zero_grad()
+#
+#             y_final, y_s, y_d = model(batch_sparse, batch_dense)
+#             loss = criterion(y_final, y_s, y_d, batch_y)
+#
+#             loss.backward()
+#
+#             # Gradient clipping for stability
+#             optimizer.step()
+#
+#             total_loss += loss.item()
+#             num_batches += 1
+#
+#         # Validation
+#         model.eval()
+#         with torch.no_grad():
+#             val_preds = []
+#             for i in range(0, len(y_val), batch_size):
+#                 batch_sparse = [sparse[i:i + batch_size] for sparse in val_sparse]
+#                 batch_dense = val_dense[i:i + batch_size]
+#                 y_final, _, _ = model(batch_sparse, batch_dense)
+#                 val_preds.append(y_final)
+#
+#             val_preds = torch.cat(val_preds)
+#             val_auc = roc_auc_score(y_val.cpu().numpy(), val_preds.cpu().numpy())
+#             val_logloss = log_loss(y_val.cpu().numpy(), val_preds.cpu().numpy())
+#
+#         avg_loss = total_loss / num_batches
+#         current_lr = optimizer.param_groups[0]['lr']
+#
+#         print(f"Epoch {epoch+1}/{epochs} - Loss: {avg_loss:.4f}, Val AUC: {val_auc:.4f}, Val LogLoss: {val_logloss:.4f}, LR: {current_lr:.6f}")
+#
+#         scheduler.step(val_auc)
+#
+#         # Early stopping
+#         if val_auc > best_val_auc:
+#             best_val_auc = val_auc
+#             best_model_state = model.state_dict()
+#             patience_counter = 0
+#             print(f"  New best validation AUC: {val_auc:.4f}")
+#         else:
+#             patience_counter += 1
+#             print(f"  No improvement ({patience_counter}/{patience})")
+#
+#         if patience_counter >= patience:
+#             print(f"Early stopping at epoch {epoch+1}")
+#             break
+#
+#     if best_model_state is not None:
+#         model.load_state_dict(best_model_state)
+#         print(f"Loaded best model with validation AUC: {best_val_auc:.4f}")
+#
+#     return model, best_val_auc
+#
+# # Evaluation function
+# def evaluate_model(model, test_sparse, test_dense, y_test, batch_size=2086):
+#     model.eval()
+#     with torch.no_grad():
+#         test_preds = []
+#         for i in range(0, len(y_test), batch_size):
+#             batch_sparse = [sparse[i:i + batch_size] for sparse in test_sparse]
+#             batch_dense = test_dense[i:i + batch_size]
+#             y_final, _, _ = model(batch_sparse, batch_dense)
+#             test_preds.append(y_final)
+#
+#         test_preds = torch.cat(test_preds)
+#         auc = roc_auc_score(y_test.cpu().numpy(), test_preds.cpu().numpy())
+#         logloss = log_loss(y_test.cpu().numpy(), test_preds.cpu().numpy())
+#
+#     return auc, logloss
+#
+# # Train the model with stability improvements
+# print("\nTraining SDCNv3 with STABILITY IMPROVEMENTS...")
+# model, best_val_auc = train_model_stable(
+#     model, train_sparse, train_dense, y_train, val_sparse, val_dense, y_val,
+#     epochs=8, batch_size=2086, patience=3
+# )
+#
+# # Evaluate on test set
+# print("\nEvaluating SDCNv3 on test set...")
+# test_auc, test_logloss = evaluate_model(model, test_sparse, test_dense, y_test)
+# print(f"SDCNv3 Test Results:")
+# print(f"AUC: {test_auc:.4f}")
+# print(f"LogLoss: {test_logloss:.4f}")
+# print(f"Best Validation AUC: {best_val_auc:.4f}")
+#
+# print("\n" + "="*60)
+# print("STABLE SDCNv3 TRAINING COMPLETE")
+# print("="*60)
+# print(f"Final Test AUC: {test_auc:.4f}")
+# print(f"Final Test LogLoss: {test_logloss:.4f}")
