@@ -56,7 +56,7 @@ def recommend():
 
         # add user answers to rows
         # put other columns that are user decided
-        for feat in ['skin_tone', 'skin_type']:
+        for feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights', 'price_usd']:
             filtered_products[feat] = user_data[feat]
 
         # transform data fro model
@@ -84,4 +84,4 @@ def recommend():
 
 # start server on local IP
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=True) # listen to all devices in the network
+    app.run(host='192.168.1.55', port=5000, debug=True) # listen to all devices in the network
