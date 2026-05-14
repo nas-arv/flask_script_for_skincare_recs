@@ -4,18 +4,24 @@ import pandas as pd
 import torch
 from flask import Flask, request, jsonify
 import joblib
-from model_classes import SDCNv3, device
+import numpy as np
+from model_classes_quantum_DCN import QuantumDCNAutoInt_v2, device
 
 # todo: connect with model classes, make sure it works?
 
 app = Flask(__name__)
 
 # taken manually from colab
-sparse_feature_sizes = [15, 5, 1845, 129, 1340, 10, 24]
+# sparse_feature_sizes = [15, 5, 1845, 129, 1340, 10, 24]
+sparse_feature_sizes = [15, 6, 1837, 130, 1337, 11, 25]
 
-model = SDCNv3(sparse_feature_sizes=sparse_feature_sizes,
-               num_dense_features=7,
-               embedding_dim=32)
+model = QuantumDCNAutoInt_v2(vocab_sizes=sparse_feature_sizes,
+                             num_dense=7,
+                             embedding_dim=36,
+                             num_heads=6,
+                             dropout=0.1,
+                             moe_experts=3).to(device)
+
 model.load_state_dict(
     torch.load('best_model.pth', map_location=device)
 )
@@ -32,21 +38,22 @@ products = pd.read_csv("product_info_edited.csv")
 # function for translating
 def transform_for_inference(df):
     for feat, le in encoders.items():
+        # encode sparse
         df[feat] = df[feat].apply(lambda x: le.transform([x])[0]
                                   if x in le.classes_
-                                  else 0)
-        dense_feats = ['total_feedback_count', 'total_neg_feedback_count', 'total_pos_feedback_count', 'price_usd',
-                        'loves_count', 'reviews', 'size']
-        df[dense_feats] = scaler.transform(df[dense_feats])
+                                  else le.transform(['__unknown__'])[0])
+        # scale dense
+        df[dense_features] = scaler.transform(df[dense_features])
         return df
 
 def prepare_inputs(df):
-    # replaces the one from colab
-    sparse_inputs = []
-    for feat in sparse_features:
-        sparse_inputs.append(torch.tensor(df[feat].values, dtype=torch.long))
-    dense_input = torch.tensor(df[dense_features].values, dtype=torch.float32)
-    return sparse_inputs, dense_input
+    sparse_data = df[sparse_features].values.astype(np.int64)
+    sparse_tensor = torch.tensor(sparse_data, dtype=torch.float32).to(device)
+
+    dense_data = df[dense_features].values.astype(np.float32)
+    dense_tensor = torch.tensor(dense_data, dtype=torch.float32).to(device)
+
+    return sparse_tensor, dense_tensor
 
 @app.route('/recommend', methods=['POST'])
 def recommend():
@@ -56,11 +63,13 @@ def recommend():
         print(f"Data from Android: {user_data}")
 
         # filter by product type user wants
+        requested_type = user_data.get('productType', '')
         filtered_products = products[products['secondary_category'].str.contains(
-            user_data['requested_type'], case=False, na=False
+            requested_type, case=False, na=False
         )].copy()
 
         if filtered_products.empty:
+            print("No products found for category:", requested_type)
             return jsonify({"status": "error", "message": "No products found in this category"})
 
         # add user answers to rows
@@ -68,25 +77,25 @@ def recommend():
         for feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights', 'price_usd']:
             filtered_products[feat] = user_data[feat]
 
-        # transform data fro model
-        processed_df = transform_for_inference(filtered_products)
+        # transform data for model
+        processed_df = transform_for_inference(filtered_products.copy())
 
         # convert to tensors
-        s_input, d_input = prepare_inputs(processed_df)
+        sparse_tensor, dense_tensor = prepare_inputs(processed_df)
 
         # model prediction
         with torch.no_grad():
-            y_final, _, _ = model(s_input, d_input)
+            logits, _ = model(sparse_tensor, dense_tensor)
+            probabilities = torch.sigmoid(logits).cpu().numpy()
+            # y_final, _, _ = model(sparse_tensor, dense_tensor)
 
         # rank, format results
-        # if there's only 1 product, y_final might be a scalar, we need a numpy array
-        scores = y_final.numpy() if len(filtered_products) > 1 else [y_final.item()]
-        filtered_products['score'] = scores
+        filtered_products['score'] = probabilities
 
         top_5 = filtered_products.sort_values(by='score', ascending=False).head(5)
-
         results = top_5[['product_name', 'brand_name', 'highlights']].to_dict(orient='records')
         print(results)
+
         return jsonify({"status": "success", "recommendations": results})
 
     except Exception as e:
@@ -95,4 +104,4 @@ def recommend():
 
 # start server on local IP
 if __name__ == '__main__':
-    app.run(host='192.168.1.55', port=5000, debug=True) # listen to all devices in the network
+    app.run(host='192.168.1.70', port=5000, debug=True) # listen to all devices in the network
