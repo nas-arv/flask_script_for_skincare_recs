@@ -38,17 +38,19 @@ products = pd.read_csv("product_info_edited.csv")
 # function for translating
 def transform_for_inference(df):
     for feat, le in encoders.items():
-        # encode sparse
-        df[feat] = df[feat].apply(lambda x: le.transform([x])[0]
-                                  if x in le.classes_
-                                  else le.transform(['__unknown__'])[0])
-        # scale dense
-        df[dense_features] = scaler.transform(df[dense_features])
-        return df
+        if feat in df.columns:
+            # encode sparse
+            df[feat] = df[feat].apply(lambda x: le.transform([x])[0]
+                                      if x in le.classes_
+                                      else le.transform(['__unknown__'])[0])
+            # df[feat] = df[feat].astype(int)
+    # scale dense
+    df[dense_features] = scaler.transform(df[dense_features])
+    return df
 
 def prepare_inputs(df):
     sparse_data = df[sparse_features].values.astype(np.int64)
-    sparse_tensor = torch.tensor(sparse_data, dtype=torch.float32).to(device)
+    sparse_tensor = torch.tensor(sparse_data, dtype=torch.long).to(device)
 
     dense_data = df[dense_features].values.astype(np.float32)
     dense_tensor = torch.tensor(dense_data, dtype=torch.float32).to(device)
@@ -63,10 +65,12 @@ def recommend():
         print(f"Data from Android: {user_data}")
 
         # filter by product type user wants
-        requested_type = user_data.get('productType', '')
+        requested_type = user_data.get('secondary_category', '')
         filtered_products = products[products['secondary_category'].str.contains(
             requested_type, case=False, na=False
         )].copy()
+
+        print(f"Products found in this category: {len(filtered_products)}") # for debugging
 
         if filtered_products.empty:
             print("No products found for category:", requested_type)
@@ -77,8 +81,24 @@ def recommend():
         for feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights', 'price_usd']:
             filtered_products[feat] = user_data[feat]
 
+        # to solve the key errors that come from the two csv differences in columns
+        temp_df = pd.DataFrame(index=filtered_products.index)
+        # for sparse features differences
+        for feat in sparse_features:
+            if feat in filtered_products.columns:
+                temp_df[feat] = filtered_products[feat].astype(str)
+            else:
+                temp_df[feat] = 'missing'
+
+        # for dense features differences
+        for feat in dense_features:
+            if feat in filtered_products.columns:
+                temp_df[feat] = pd.to_numeric(filtered_products[feat], errors='coerce').fillna(0.0)
+            else:
+                temp_df[feat] = 0.0
+
         # transform data for model
-        processed_df = transform_for_inference(filtered_products.copy())
+        processed_df = transform_for_inference(temp_df)
 
         # convert to tensors
         sparse_tensor, dense_tensor = prepare_inputs(processed_df)
@@ -87,21 +107,23 @@ def recommend():
         with torch.no_grad():
             logits, _ = model(sparse_tensor, dense_tensor)
             probabilities = torch.sigmoid(logits).cpu().numpy()
-            # y_final, _, _ = model(sparse_tensor, dense_tensor)
 
         # rank, format results
         filtered_products['score'] = probabilities
 
         top_5 = filtered_products.sort_values(by='score', ascending=False).head(5)
-        results = top_5[['product_name', 'brand_name', 'highlights']].to_dict(orient='records')
+        results = top_5[['product_name', 'brand_name', 'highlights']].astype(str).to_dict(orient='records')
         print(results)
 
         return jsonify({"status": "success", "recommendations": results})
 
     except Exception as e:
+        print("Something is wrong")
+        import traceback
+        traceback.print_exc() # more debugging :(
 
         return jsonify({"status": "error", "message": str(e)})
 
 # start server on local IP
 if __name__ == '__main__':
-    app.run(host='192.168.1.70', port=5000, debug=True) # listen to all devices in the network
+    app.run(host='0.0.0.0', port=5000, debug=True) # listen to all devices in the network
