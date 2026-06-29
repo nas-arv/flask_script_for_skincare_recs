@@ -7,13 +7,13 @@ import joblib
 import numpy as np
 from model_classes_quantum_DCN import QuantumDCNAutoInt_v2, device
 
-# todo: connect with model classes, make sure it works?
+# todo: make sure the recs work, also: transfer connection with db here
 
 app = Flask(__name__)
 
 # taken manually from colab
-# sparse_feature_sizes = [15, 5, 1845, 129, 1340, 10, 24]
-sparse_feature_sizes = [15, 6, 1837, 130, 1337, 11, 25]
+# sparse_feature_sizes = [15, 5, 1845, 129, 1340, 10, 24] # the ones for sdcnv3
+sparse_feature_sizes = [15, 6, 1837, 130, 1337, 11, 25] # it had crisis idk, for quantum dcn
 
 model = QuantumDCNAutoInt_v2(vocab_sizes=sparse_feature_sizes,
                              num_dense=7,
