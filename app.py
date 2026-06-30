@@ -1,15 +1,24 @@
-from http.client import responses
-
 import pandas as pd
 import torch
 from flask import Flask, request, jsonify
 import joblib
 import numpy as np
 from model_classes_quantum_DCN import QuantumDCNAutoInt_v2, device
+from dotenv import load_dotenv
+from supabase import create_client, Client
+import os
+
+load_dotenv()
 
 # todo: make sure the recs work, also: transfer connection with db here
 
 app = Flask(__name__)
+
+# make supabase client for product sourcing
+supabase: Client = create_client(
+    os.environ.get("SUPABASE_URL"),
+    os.environ.get("SUPABASE_KEY")
+)
 
 # taken manually from colab
 # sparse_feature_sizes = [15, 5, 1845, 129, 1340, 10, 24] # the ones for sdcnv3
@@ -123,6 +132,25 @@ def recommend():
         traceback.print_exc() # more debugging :(
 
         return jsonify({"status": "error", "message": str(e)})
+
+@app.route('/products', methods=['GET'])
+def get_products():
+    try:
+        response = supabase.table('products').select("*").execute()
+        products_to_browse = response.data
+
+        # sample viewing, replace with product retrieving logic, pagination etc
+        html = '<h1>Products</h1><ul>'
+        for product in products_to_browse:
+            html += f'<li>{product["name"]}</li>'
+        html += '</ul>'
+
+        return html
+
+    except Exception as e:
+        print(f"SUPABASE FETCH ERROR: {str(e)}")
+        return jsonify({"status": "error", "message": str(e)})
+
 
 # start server on local IP
 if __name__ == '__main__':
