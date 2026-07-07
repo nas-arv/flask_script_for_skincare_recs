@@ -136,16 +136,30 @@ def recommend():
 @app.route('/products', methods=['GET'])
 def get_products():
     try:
-        response = supabase.table('products').select("*").execute()
+        # for dynamic pagination inputs from android calls
+        page = int(request.args.get('page', 1))
+        per_page = int(request.args.get('per_page', 20))
+
+        # set index boundaries bc of supabase's inclusive index limits
+        start_row = (page - 1) * per_page
+        end_row = start_row + per_page - 1
+
+        response = (
+            supabase.table('products')
+            .select("*")
+            .range(start_row, end_row) # put the row limits
+            .execute()
+        )
+
         products_to_browse = response.data
 
-        # sample viewing, replace with product retrieving logic, pagination etc
-        html = '<h1>Products</h1><ul>'
-        for product in products_to_browse:
-            html += f'<li>{product["name"]}</li>'
-        html += '</ul>'
+        print(f"Fetched {len(products_to_browse)} products from supabase")
 
-        return html
+        return jsonify({
+            "status": "success",
+            "page": page,
+            "products": products_to_browse
+        })
 
     except Exception as e:
         print(f"SUPABASE FETCH ERROR: {str(e)}")
