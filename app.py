@@ -3,12 +3,22 @@ import torch
 from flask import Flask, request, jsonify
 import joblib
 import numpy as np
-import traceback
 from model_classes_quantum_DCN import QuantumDCNAutoInt_v2, device
+from dotenv import load_dotenv
+from supabase import create_client, Client
+import os
+
+load_dotenv()
 
 # todo: make sure the recs work, also: transfer connection with db here
 
 app = Flask(__name__)
+
+# make supabase client for product sourcing
+supabase: Client = create_client(
+    os.environ.get("SUPABASE_URL"),
+    os.environ.get("SUPABASE_KEY")
+)
 
 # taken manually from colab
 # sparse_feature_sizes = [15, 5, 1845, 129, 1340, 10, 24] # the ones for sdcnv3
@@ -42,13 +52,14 @@ def transform_for_inference(df):
             df[feat] = df[feat].apply(lambda x: le.transform([x])[0]
                                       if x in le.classes_
                                       else le.transform(['__unknown__'])[0])
+            # df[feat] = df[feat].astype(int)
     # scale dense
     df[dense_features] = scaler.transform(df[dense_features])
     return df
 
 def prepare_inputs(df):
     sparse_data = df[sparse_features].values.astype(np.int64)
-    sparse_tensor = torch.tensor(sparse_data, dtype=torch.float32).to(device)
+    sparse_tensor = torch.tensor(sparse_data, dtype=torch.long).to(device)
 
     dense_data = df[dense_features].values.astype(np.float32)
     dense_tensor = torch.tensor(dense_data, dtype=torch.float32).to(device)
@@ -62,26 +73,41 @@ def recommend():
         user_data = request.json  # data will be given from android app
         print(f"Data from Android: {user_data}")
 
-        # filter by product type user wants 
-        requested_type = user_data.get('product_type', None)
-        if not requested_type:
-            return jsonify({"status": "error", "message": "No Product Requested", "type": "no_product_request"})
-
+        # filter by product type user wants
+        requested_type = user_data.get('secondary_category', '')
         filtered_products = products[products['secondary_category'].str.contains(
             requested_type, case=False, na=False
         )].copy()
 
+        print(f"Products found in this category: {len(filtered_products)}") # for debugging
+
         if filtered_products.empty:
             print("No products found for category:", requested_type)
-            return jsonify({"status": "error", "message": "No products found in this category", "type": "no_product_found"})
+            return jsonify({"status": "error", "message": "No products found in this category"})
 
         # add user answers to rows
         # put other columns that are user decided
         for feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights', 'price_usd']:
             filtered_products[feat] = user_data[feat]
 
+        # to solve the key errors that come from the two csv differences in columns
+        temp_df = pd.DataFrame(index=filtered_products.index)
+        # for sparse features differences
+        for feat in sparse_features:
+            if feat in filtered_products.columns:
+                temp_df[feat] = filtered_products[feat].astype(str)
+            else:
+                temp_df[feat] = 'missing'
+
+        # for dense features differences
+        for feat in dense_features:
+            if feat in filtered_products.columns:
+                temp_df[feat] = pd.to_numeric(filtered_products[feat], errors='coerce').fillna(0.0)
+            else:
+                temp_df[feat] = 0.0
+
         # transform data for model
-        processed_df = transform_for_inference(filtered_products.copy())
+        processed_df = transform_for_inference(temp_df)
 
         # convert to tensors
         sparse_tensor, dense_tensor = prepare_inputs(processed_df)
@@ -90,21 +116,56 @@ def recommend():
         with torch.no_grad():
             logits, _ = model(sparse_tensor, dense_tensor)
             probabilities = torch.sigmoid(logits).cpu().numpy()
-            # y_final, _, _ = model(sparse_tensor, dense_tensor)
 
         # rank, format results
         filtered_products['score'] = probabilities
 
         top_5 = filtered_products.sort_values(by='score', ascending=False).head(5)
-        results = top_5[['product_name', 'brand_name', 'highlights']].to_dict(orient='records')
+        results = top_5[['product_name', 'brand_name', 'highlights']].astype(str).to_dict(orient='records')
         print(results)
 
         return jsonify({"status": "success", "recommendations": results})
 
     except Exception as e:
-        print(traceback.format_exc())
-        return jsonify({"status": "error", "message": traceback.format_exc(), "type": "failed_recommendation"})
+        print("Something is wrong")
+        import traceback
+        traceback.print_exc() # more debugging :(
 
-# start server on localhost
+        return jsonify({"status": "error", "message": str(e)})
+
+@app.route('/products', methods=['GET'])
+def get_products():
+    try:
+        # for dynamic pagination inputs from android calls
+        page = int(request.args.get('page', 1))
+        per_page = int(request.args.get('per_page', 20))
+
+        # set index boundaries bc of supabase's inclusive index limits
+        start_row = (page - 1) * per_page
+        end_row = start_row + per_page - 1
+
+        response = (
+            supabase.table('products')
+            .select("*")
+            .range(start_row, end_row) # put the row limits
+            .execute()
+        )
+
+        products_to_browse = response.data
+
+        print(f"Fetched {len(products_to_browse)} products from supabase")
+
+        return jsonify({
+            "status": "success",
+            "page": page,
+            "products": products_to_browse
+        })
+
+    except Exception as e:
+        print(f"SUPABASE FETCH ERROR: {str(e)}")
+        return jsonify({"status": "error", "message": str(e)})
+
+
+# start server on local IP
 if __name__ == '__main__':
-    app.run(debug=True) # listen to all devices in the network
+    app.run(host='0.0.0.0', port=5000, debug=True) # listen to all devices in the network
