@@ -1,10 +1,9 @@
-from http.client import responses
-
 import pandas as pd
 import torch
 from flask import Flask, request, jsonify
 import joblib
 import numpy as np
+import traceback
 from model_classes_quantum_DCN import QuantumDCNAutoInt_v2, device
 
 # todo: make sure the recs work, also: transfer connection with db here
@@ -38,13 +37,14 @@ products = pd.read_csv("product_info_edited.csv")
 # function for translating
 def transform_for_inference(df):
     for feat, le in encoders.items():
-        # encode sparse
-        df[feat] = df[feat].apply(lambda x: le.transform([x])[0]
-                                  if x in le.classes_
-                                  else le.transform(['__unknown__'])[0])
-        # scale dense
-        df[dense_features] = scaler.transform(df[dense_features])
-        return df
+        if feat in df.columns:
+            # encode sparse
+            df[feat] = df[feat].apply(lambda x: le.transform([x])[0]
+                                      if x in le.classes_
+                                      else le.transform(['__unknown__'])[0])
+    # scale dense
+    df[dense_features] = scaler.transform(df[dense_features])
+    return df
 
 def prepare_inputs(df):
     sparse_data = df[sparse_features].values.astype(np.int64)
@@ -62,15 +62,18 @@ def recommend():
         user_data = request.json  # data will be given from android app
         print(f"Data from Android: {user_data}")
 
-        # filter by product type user wants
-        requested_type = user_data.get('productType', '')
+        # filter by product type user wants 
+        requested_type = user_data.get('product_type', None)
+        if not requested_type:
+            return jsonify({"status": "error", "message": "No Product Requested", "type": "no_product_request"})
+
         filtered_products = products[products['secondary_category'].str.contains(
             requested_type, case=False, na=False
         )].copy()
 
         if filtered_products.empty:
             print("No products found for category:", requested_type)
-            return jsonify({"status": "error", "message": "No products found in this category"})
+            return jsonify({"status": "error", "message": "No products found in this category", "type": "no_product_found"})
 
         # add user answers to rows
         # put other columns that are user decided
@@ -99,9 +102,9 @@ def recommend():
         return jsonify({"status": "success", "recommendations": results})
 
     except Exception as e:
+        print(traceback.format_exc())
+        return jsonify({"status": "error", "message": traceback.format_exc(), "type": "failed_recommendation"})
 
-        return jsonify({"status": "error", "message": str(e)})
-
-# start server on local IP
+# start server on localhost
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=True) # listen to all devices in the network
+    app.run(debug=True) # listen to all devices in the network
