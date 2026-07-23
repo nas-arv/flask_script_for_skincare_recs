@@ -5,12 +5,14 @@ load_dotenv()
 
 from routes.auth import auth_bp
 from routes.recommendations import rec_bp
+from routes.products import products_bp
 
 app = Flask(__name__)
 
 # register blueprints
 app.register_blueprint(auth_bp)
 app.register_blueprint(rec_bp)
+app.register_blueprint(products_bp)
 
 @app.route('/')
 def home():

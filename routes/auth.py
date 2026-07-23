@@ -1,47 +1,8 @@
-import os
 from flask import Blueprint, request, jsonify
-from supabase import create_client, Client
+from config import supabase
 import bcrypt
 
 auth_bp = Blueprint('auth', __name__)
-
-# make supabase client for product sourcing
-supabase: Client = create_client(
-    os.environ.get("SUPABASE_URL"),
-    os.environ.get("SUPABASE_KEY")
-)
-
-@auth_bp.route('/products', methods=['GET'])
-def get_products():
-    try:
-        # for dynamic pagination inputs from android calls
-        page = int(request.args.get('page', 1))
-        per_page = int(request.args.get('per_page', 20))
-
-        # set index boundaries bc of supabase's inclusive index limits
-        start_row = (page - 1) * per_page
-        end_row = start_row + per_page - 1
-
-        response = (
-            supabase.table('products')
-            .select("*")
-            .range(start_row, end_row) # put the row limits
-            .execute()
-        )
-
-        products_to_browse = response.data
-
-        print(f"Fetched {len(products_to_browse)} products from supabase")
-
-        return jsonify({
-            "status": "success",
-            "page": page,
-            "products": products_to_browse
-        })
-
-    except Exception as e:
-        print(f"SUPABASE FETCH ERROR: {str(e)}")
-        return jsonify({"status": "error", "message": str(e)})
 
 @auth_bp.route('/login', methods=['POST'])
 def login():
