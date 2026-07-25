@@ -68,6 +68,14 @@ def register():
                 "message": "Required fields are missing"
             })
 
+        existing_user = supabase.table('users').select("*").eq('username', username).execute()
+        if len(existing_user.data) > 0:
+            return jsonify({"status": "error", "message": "Username already exists"})
+
+        existing_email = supabase.table('users').select("*").eq('email', email).execute()
+        if len(existing_email.data) > 0:
+            return jsonify({"status": "error", "message": "Email already exists"})
+
         salt = bcrypt.gensalt(rounds=12)
         hashed_password = bcrypt.hashpw(password.encode('utf-8'), salt)
         hashed_password_str = hashed_password.decode('utf-8')
