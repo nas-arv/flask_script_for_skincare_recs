@@ -1,6 +1,5 @@
 from flask import Blueprint, request, jsonify
 from config import supabase
-import bcrypt
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -17,47 +16,37 @@ def login():
                 "message": "Email and password are required"
             })
 
-        response = (
-            supabase.table('users')
-            .select("*")
-            .eq('email', email)
-            .execute()
+        response = supabase.auth.sign_in_with_password(
+            {
+                "email": email,
+                "password": password
+            }
         )
 
-        user_records = response.data
-
-        if not user_records:
+        if response.user is None:
             return jsonify({
                 "status": "error",
                 "message": "Invalid email or password"
-            })
+            }), 400
 
-        user = user_records[0]
-
-        stored_hash = user.get('password')
-        password_bytes = password.encode('utf-8')
-        hash_bytes = stored_hash.encode('utf-8')
-
-        if bcrypt.checkpw(password_bytes, hash_bytes):
-            print(f">>>User logged in securely: {email}")
-            return jsonify({
-                "status": "success",
-                "message": "Login successful",
-                "user": {
-                    "id": user.get('id'),
-                    "email": user.get('email'),
-                    "username": user.get('username')
-                }
-            }), 200
+        print(f">>>User logged in securely: {email}")
+        return jsonify({
+            "status": "success",
+            "message": "Login successful",
+            "user": {
+                "id": response.user.id,
+                "email": response.user.email
+            }
+        })
 
     except Exception as e:
         print(f"LOGIN ERROR: {str(e)}")
-        return jsonify({"status": "error", "message": str(e)})
+        return jsonify({"status": "error", "message": str(e)}), 500
 
 @auth_bp.route('/register', methods=['POST'])
 def register():
     try:
-        data = request.get_json()
+        data = request.get_json(silent=True) or {}
         email = data.get('email')
         username = data.get('username')
         password = data.get('password')
@@ -66,34 +55,33 @@ def register():
             return jsonify({
                 "status": "error",
                 "message": "Required fields are missing"
-            })
+            }), 400
 
-        existing_user = supabase.table('users').select("*").eq('username', username).execute()
-        if len(existing_user.data) > 0:
-            return jsonify({"status": "error", "message": "Username already exists"})
-
-        existing_email = supabase.table('users').select("*").eq('email', email).execute()
-        if len(existing_email.data) > 0:
-            return jsonify({"status": "error", "message": "Email already exists"})
-
-        salt = bcrypt.gensalt(rounds=12)
-        hashed_password = bcrypt.hashpw(password.encode('utf-8'), salt)
-        hashed_password_str = hashed_password.decode('utf-8')
-
-        new_user = {
+        response = supabase.auth.sign_up({
             "email": email,
-            "username": username,
-            "password": hashed_password_str
-        }
+            "password": password,
+            "options": {
+                "data": {
+                    "username": username
+                }
+            }
+        })
 
-        response = supabase.table('users').insert(new_user).execute()
+        if response.user is None:
+            return jsonify({
+                "status": "error",
+                "message": "Registration failed - please check the credentials"
+            }), 400
 
         return jsonify({
             "status": "success",
             "message": "User registered successfully",
-            "user": response.data[0]
+            "user": {
+                "id": response.user.id,
+                "email": response.user.email
+            }
         })
 
     except Exception as e:
         print(f"REGISTRATION ERROR: {str(e)}")
-        return jsonify({"status": "error", "message": str(e)})
+        return jsonify({"status": "error", "message": str(e)}), 500

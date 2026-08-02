@@ -16,6 +16,8 @@ def get_products():
         page = int(request.args.get('page', 1))
         per_page = int(request.args.get('per_page', 20))
 
+
+
         # to limit pagination errors
         if page < 1:
             page = 1

@@ -5,6 +5,7 @@ import joblib
 import numpy as np
 from models.model_classes_quantum_DCN import QuantumDCNAutoInt_v2, device
 from dotenv import load_dotenv
+from config import supabase
 import os
 
 load_dotenv()
@@ -68,8 +69,11 @@ def prepare_inputs(df):
 def recommend():
     try:
         print("Request received")
-        user_data = request.json  # data will be given from android app
+        user_data = request.json  # data will be given from android app | user_data json will be new column to public.profiles
         print(f"Data from Android: {user_data}")
+        # # need to find way to get user id
+        # response = supabase.table('profiles').update({"user_data": user_data}).eq('id', id).execute()
+
 
         # filter by product type user wants
         requested_type = user_data.get('secondary_category', '')
@@ -126,6 +130,41 @@ def recommend():
 
     except Exception as e:
         print("Something is wrong")
+        import traceback
+        traceback.print_exc() # more debugging :(
+
+        return jsonify({"status": "error", "message": str(e)})
+
+# to get user data from db from previous questionnaires, have it ready for use/update
+@rec_bp.route('/recommend', methods=['GET'])
+def get_user_preferences():
+    try:
+        user_id = request.args.get('id') # need to find way to get user id
+
+        if not user_id:
+            return jsonify({
+                "status": "error",
+                "message": "User_id not found"
+            })
+
+        response = supabase.table('profiles').select('user_data').eq('id', user_id).execute()
+
+        if not response.data or len(response.data) == 0:
+            return jsonify({
+                "status": "error",
+                "message": "No user preferences found for this user id"
+            })
+
+        user_data = response.data[0].get('user_data')
+
+        return jsonify({
+            "status": "success",
+            "id": user_id,
+            "user_data": user_data
+        })
+
+    except Exception as e:
+        print("Error with get recommend")
         import traceback
         traceback.print_exc() # more debugging :(
 
