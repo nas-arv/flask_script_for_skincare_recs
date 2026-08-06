@@ -15,8 +15,7 @@ def get_products():
         # for dynamic pagination inputs from android calls
         page = int(request.args.get('page', 1))
         per_page = int(request.args.get('per_page', 20))
-
-
+        search_query = request.args.get('search', '').strip()
 
         # to limit pagination errors
         if page < 1:
@@ -28,12 +27,19 @@ def get_products():
         start_row = (page - 1) * per_page
         end_row = start_row + per_page - 1
 
-        response = (
-            supabase.table('products')
-            .select("*")
-            .range(start_row, end_row) # put the row limits
-            .execute()
-        )
+        query = supabase.table('products').select("*")
+
+        if search_query:
+            query = query.or_(f"product_name.ilike.%{search_query}%, brand_name.ilike.%{search_query}%")
+
+        response = query.range(start_row, end_row).execute()
+
+        # response = (
+        #     supabase.table('products')
+        #     .select("*")
+        #     .range(start_row, end_row) # put the row limits
+        #     .execute()
+        # )
 
         products_to_browse = response.data
 

@@ -43,6 +43,8 @@ dense_features = ['total_feedback_count', 'total_neg_feedback_count', 'total_pos
 
 products = pd.read_csv("data/product_info_edited.csv")
 
+# user_id = ""
+
 # function for translating
 def transform_for_inference(df):
     for feat, le in encoders.items():
@@ -69,11 +71,26 @@ def prepare_inputs(df):
 def recommend():
     try:
         print("Request received")
+
+        auth_header = request.headers.get("Authorization")
+        if not auth_header:
+            print("Error: Missing token")
+            return jsonify({"status": "error", "message": "Missing token"}), 401
+
+        token = auth_header.split(" ")[1]
+        print(token)
+
+        response = supabase.auth.get_user(jwt=token)
+        user_id = response.user.id
+
         user_data = request.json  # data will be given from android app | user_data json will be new column to public.profiles
         print(f"Data from Android: {user_data}")
-        # # need to find way to get user id
-        # response = supabase.table('profiles').update({"user_data": user_data}).eq('id', id).execute()
+        if not user_data:
+            print("No data received from Android")
 
+        supabase.postgrest.auth(token)
+
+        supabase.table('profiles').update({"user_data": user_data}).eq('id', user_id).execute()
 
         # filter by product type user wants
         requested_type = user_data.get('secondary_category', '')
@@ -139,7 +156,16 @@ def recommend():
 @rec_bp.route('/recommend', methods=['GET'])
 def get_user_preferences():
     try:
-        user_id = request.args.get('id') # need to find way to get user id
+        auth_header = request.headers.get("Authorization")
+        if not auth_header:
+            print("Error: Missing token")
+            return jsonify({"status": "error", "message": "Missing token"}), 401
+
+        token = auth_header.split(" ")[1]
+        print(token)
+
+        response = supabase.auth.get_user(jwt=token)
+        user_id = response.user.id
 
         if not user_id:
             return jsonify({

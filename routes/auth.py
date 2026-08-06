@@ -23,6 +23,8 @@ def login():
             }
         )
 
+        print(response.session)
+
         if response.user is None:
             return jsonify({
                 "status": "error",
@@ -35,7 +37,8 @@ def login():
             "message": "Login successful",
             "user": {
                 "id": response.user.id,
-                "email": response.user.email
+                "email": response.user.email,
+                "jwt": response.session.access_token
             }
         })
 
