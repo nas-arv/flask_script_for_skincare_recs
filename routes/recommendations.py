@@ -10,7 +10,7 @@ import os
 
 load_dotenv()
 
-# todo: make sure the recs work, also: transfer connection with db here
+# todo: make sure the recs work, also: transfer connection with db here - done for android, semi-pending for recommendations
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL_PATH = os.path.join(BASE_DIR, "data", "best_model.pth")
 ENCODERS_PATH = os.path.join(BASE_DIR, "data", "label_encoders.joblib")
@@ -41,6 +41,7 @@ scaler = joblib.load('data/scaler.joblib')
 sparse_features = ['skin_tone', 'skin_type', 'product_name', 'brand_name', 'highlights', 'secondary_category', 'tertiary_category']
 dense_features = ['total_feedback_count', 'total_neg_feedback_count', 'total_pos_feedback_count', 'price_usd', 'loves_count', 'reviews', 'size']
 
+# todo: imported the skincaredataset.csv here (the reviews one). see if it would be better for use here instead
 products = pd.read_csv("data/product_info_edited.csv")
 
 # user_id = ""
@@ -98,6 +99,24 @@ def recommend():
             requested_type, case=False, na=False
         )].copy()
 
+        ## todo: replace with above filtered products with:
+        # products_response = (
+        #     supabase.table("products")
+        #     .select("*")
+        #     .ilike("secondary_category", f"%{requested_type}")
+        #     .limit(500)
+        #     .execute()
+        # )
+
+        # # if no records are found from supabase
+        # if not products_response.data:
+        #     print(f"No products found in database for category: {requested_type}")
+        #     return jsonify({"status": "error", "message": "No products found for this category"}), 404
+
+        # filtered_products = pd.DataFrame
+
+
+
         print(f"Products found in this category: {len(filtered_products)}") # for debugging
 
         if filtered_products.empty:
@@ -106,6 +125,7 @@ def recommend():
 
         # add user answers to rows
         # put other columns that are user decided
+        # todo: possibly replace this line with the if statements in the loops below
         for feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights', 'price_usd']:
             filtered_products[feat] = user_data[feat]
 
@@ -113,6 +133,8 @@ def recommend():
         temp_df = pd.DataFrame(index=filtered_products.index)
         # for sparse features differences
         for feat in sparse_features:
+            # if feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights'] and feat in user_data:
+            #     temp_df[feat] = str(user_data[feat]) todo: glue the user data here for better ordering?
             if feat in filtered_products.columns:
                 temp_df[feat] = filtered_products[feat].astype(str)
             else:
@@ -120,6 +142,8 @@ def recommend():
 
         # for dense features differences
         for feat in dense_features:
+            # if feat in ['price_usd'] and feat in user_data:
+            #     temp_df[feat] = float(user_data[feat]) todo: glue the user data here for better ordering?
             if feat in filtered_products.columns:
                 temp_df[feat] = pd.to_numeric(filtered_products[feat], errors='coerce').fillna(0.0)
             else:

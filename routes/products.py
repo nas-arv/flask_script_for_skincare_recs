@@ -1,4 +1,6 @@
 import os
+
+import jwt
 from flask import Blueprint, jsonify, request
 import pandas as pd
 from config import supabase
@@ -17,6 +19,28 @@ def get_products():
         per_page = int(request.args.get('per_page', 20))
         search_query = request.args.get('search', '').strip()
 
+        # # auth check for logged-in users, needed for favorites
+        # user_id = None
+        # auth_header = request.headers.get("Authorization")
+        #
+        # if auth_header:
+        #     token = auth_header.split(" ")[1]
+        #     try:
+        #         decoded_token = jwt.decode(token, options={"verify_signature": False})
+        #         user_id = decoded_token.get("sub")
+        #     except Exception as jwt_err:
+        #         print(f"Token decoding was skipped: {jwt_err}")
+
+        user_id = None
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            token = auth_header.split(" ")[1]
+            try:
+                response = supabase.auth.get_user(jwt=token)
+                user_id = response.user.id
+            except Exception as e:
+                print(f"Auth check skipped: {e}")
+
         # to limit pagination errors
         if page < 1:
             page = 1
@@ -33,17 +57,27 @@ def get_products():
             query = query.or_(f"product_name.ilike.%{search_query}%, brand_name.ilike.%{search_query}%")
 
         response = query.range(start_row, end_row).execute()
-
-        # response = (
-        #     supabase.table('products')
-        #     .select("*")
-        #     .range(start_row, end_row) # put the row limits
-        #     .execute()
-        # )
-
         products_to_browse = response.data
 
-        print(f"Fetched {len(products_to_browse)} products from supabase")
+        if user_id and products_to_browse:
+            product_ids = [p['id'] for p in products_to_browse]
+
+            fav_response = (
+                supabase.table('user_favorites')
+                .select('product_id')
+                .eq('user_id', user_id)
+                .in_('product_id', product_ids)
+                .execute()
+            )
+            favorites_ids = {fav['product_id'] for fav in fav_response.data}
+
+            for product in products_to_browse:
+                product['is_favorite'] = product['id'] in favorites_ids
+        else:
+            for product in products_to_browse:
+                product['is_favorite'] = False
+
+        print(f"Fetched {len(products_to_browse)} products from supabase (User: {user_id or 'Guest'})")
 
         return jsonify({
             "status": "success",
@@ -84,3 +118,42 @@ def get_single_product(product_id):
 
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)})
+
+@products_bp.route("/products/<product_id>/favorite", methods=['POST', 'DELETE'])
+def toggle_favorite(product_id):
+    try:
+        auth_header = request.headers.get("Authorization")
+        if not auth_header:
+            print("Error: Missing token")
+            return jsonify({"status": "error", "message": "Missing token"}), 401
+
+        token = auth_header.split(" ")[1]
+
+        response = supabase.auth.get_user(jwt=token)
+        user_id = response.user.id
+
+        print(user_id, product_id)
+
+        if not user_id:
+            return jsonify({
+                "status": "error",
+                "message": "User_id not found"
+            }), 401
+
+        if request.method == 'POST':
+            supabase.table('user_favorites').upsert({
+                "user_id": user_id,
+                "product_id": product_id
+            }).execute()
+
+            return jsonify({"status": "success", "is_favorite": True})
+
+        elif request.method == 'DELETE':
+            supabase.table('user_favorites').delete().eq('user_id', user_id).eq('product_id', product_id).execute()
+
+            return jsonify({"status": "success", "is_favorite": False})
+
+    except Exception as e:
+        print(f"FAVORITE TOGGLE ERROR {str(e)}")
+        return jsonify({"status": "error", "message": str(e)}), 500
+
