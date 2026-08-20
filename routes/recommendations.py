@@ -95,27 +95,25 @@ def recommend():
 
         # filter by product type user wants
         requested_type = user_data.get('secondary_category', '')
-        filtered_products = products[products['secondary_category'].str.contains(
-            requested_type, case=False, na=False
-        )].copy()
+        # filtered_products = products[products['secondary_category'].str.contains(
+        #     requested_type, case=False, na=False
+        # )].copy()
 
-        ## todo: replace with above filtered products with:
-        # products_response = (
-        #     supabase.table("products")
-        #     .select("*")
-        #     .ilike("secondary_category", f"%{requested_type}")
-        #     .limit(500)
-        #     .execute()
-        # )
+        # todo: replace with above filtered products with:
+        products_response = (
+            supabase.table("products")
+            .select("*")
+            .ilike("secondary_category", f"%{requested_type}")
+            .limit(500)
+            .execute()
+        )
 
-        # # if no records are found from supabase
-        # if not products_response.data:
-        #     print(f"No products found in database for category: {requested_type}")
-        #     return jsonify({"status": "error", "message": "No products found for this category"}), 404
+        # if no records are found from supabase
+        if not products_response.data:
+            print(f"No products found in database for category: {requested_type}")
+            return jsonify({"status": "error", "message": "No products found for this category"}), 404
 
-        # filtered_products = pd.DataFrame
-
-
+        filtered_products = pd.DataFrame(products_response.data)
 
         print(f"Products found in this category: {len(filtered_products)}") # for debugging
 
@@ -126,15 +124,15 @@ def recommend():
         # add user answers to rows
         # put other columns that are user decided
         # todo: possibly replace this line with the if statements in the loops below
-        for feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights', 'price_usd']:
-            filtered_products[feat] = user_data[feat]
+        # for feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights', 'price_usd']:
+        #     filtered_products[feat] = user_data[feat]
 
         # to solve the key errors that come from the two csv differences in columns
         temp_df = pd.DataFrame(index=filtered_products.index)
         # for sparse features differences
         for feat in sparse_features:
-            # if feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights'] and feat in user_data:
-            #     temp_df[feat] = str(user_data[feat]) todo: glue the user data here for better ordering?
+            if feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights'] and feat in user_data:
+                temp_df[feat] = str(user_data[feat]) # todo: glue the user data here for better ordering?
             if feat in filtered_products.columns:
                 temp_df[feat] = filtered_products[feat].astype(str)
             else:
@@ -142,8 +140,8 @@ def recommend():
 
         # for dense features differences
         for feat in dense_features:
-            # if feat in ['price_usd'] and feat in user_data:
-            #     temp_df[feat] = float(user_data[feat]) todo: glue the user data here for better ordering?
+            if feat in ['price_usd'] and feat in user_data:
+                temp_df[feat] = float(user_data[feat]) # todo: glue the user data here for better ordering?
             if feat in filtered_products.columns:
                 temp_df[feat] = pd.to_numeric(filtered_products[feat], errors='coerce').fillna(0.0)
             else:
