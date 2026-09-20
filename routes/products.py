@@ -1,5 +1,5 @@
 import os
-
+from http.cookiejar import request_port
 import jwt
 from flask import Blueprint, jsonify, request
 import pandas as pd
@@ -18,18 +18,6 @@ def get_products():
         page = int(request.args.get('page', 1))
         per_page = int(request.args.get('per_page', 20))
         search_query = request.args.get('search', '').strip()
-
-        # # auth check for logged-in users, needed for favorites
-        # user_id = None
-        # auth_header = request.headers.get("Authorization")
-        #
-        # if auth_header:
-        #     token = auth_header.split(" ")[1]
-        #     try:
-        #         decoded_token = jwt.decode(token, options={"verify_signature": False})
-        #         user_id = decoded_token.get("sub")
-        #     except Exception as jwt_err:
-        #         print(f"Token decoding was skipped: {jwt_err}")
 
         user_id = None
         auth_header = request.headers.get("Authorization")
@@ -157,3 +145,68 @@ def toggle_favorite(product_id):
         print(f"FAVORITE TOGGLE ERROR {str(e)}")
         return jsonify({"status": "error", "message": str(e)}), 500
 
+@products_bp.route('/favorites', methods=['GET'])
+def get_favorites():
+    try:
+        # for dynamic pagination inputs from android calls
+        page = int(request.args.get('page', 1))
+        per_page = int(request.args.get('per_page', 20))
+        search_query = request.args.get('search', '').strip()
+
+        user_id = None
+        auth_header = request.headers.get("Authorization")
+        if auth_header and auth_header.startswith("Bearer "):
+            token = auth_header.split(" ")[1]
+            try:
+                response = supabase.auth.get_user(jwt=token)
+                user_id = response.user.id
+            except Exception as e:
+                print(f"Auth check skipped: {e}")
+
+        fav_response = (
+            supabase.table('user_favorites')
+            .select('product_id')
+            .eq('user_id', user_id)
+            .execute()
+        )
+        favorite_ids = [fav['product_id'] for fav in fav_response.data] if fav_response.data else []
+
+        if not favorite_ids:
+            return jsonify({
+                "status": "success",
+                "page": page,
+                "products": []
+            })
+
+        # to limit pagination errors
+        if page < 1:
+            page = 1
+        if per_page < 1:
+            per_page = 20
+
+        # set index boundaries bc of supabase's inclusive index limits
+        start_row = (page - 1) * per_page
+        end_row = start_row + per_page - 1
+
+        query = supabase.table('products').select("*").in_('id', favorite_ids)
+
+        if search_query:
+            query = query.or_(f"product_name.ilike.%{search_query}%, brand_name.ilike.%{search_query}%")
+
+        response = query.range(start_row, end_row).execute()
+        favorite_products = response.data or []
+
+        for product in favorite_products:
+            product['is_favorite'] = True
+
+        print(f"Fetched {len(favorite_products)} favorites from supabase for user: {user_id}")
+
+        return jsonify({
+            "status": "success",
+            "page": page,
+            "products": favorite_products
+        })
+
+    except Exception as e:
+        print(f"SUPABASE FETCH ERROR: {str(e)}")
+        return jsonify({"status": "error", "message": str(e)})

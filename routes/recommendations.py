@@ -100,13 +100,27 @@ def recommend():
         # )].copy()
 
         # todo: replace with above filtered products with:
-        products_response = (
-            supabase.table("products")
-            .select("*")
-            .ilike("secondary_category", f"%{requested_type}")
-            .limit(500)
-            .execute()
-        )
+        # products_response = (
+        #     supabase.table("products")
+        #     .select("*")
+        #     .ilike("secondary_category", f"%{requested_type}")
+        #     .limit(500)
+        #     .execute()
+        # )
+
+        # todo: or this, for extra filtering using selected highlights/price
+        query = supabase.table("products").select("*")
+
+        if user_data.get('secondary_category'):
+            query = query.ilike("secondary_category", f"%{user_data['secondary_category']}%")
+
+        if user_data.get('highlights'):
+            query = query.ilike("highlights", f"%{user_data['highlights']}%")
+
+        if user_data.get('max_price'):
+            query = query.lte("price_usd", float(user_data['max_price']))
+
+        products_response = query.limit(500).execute()
 
         # if no records are found from supabase
         if not products_response.data:
@@ -171,7 +185,6 @@ def recommend():
         print("Something is wrong")
         import traceback
         traceback.print_exc() # more debugging :(
-
         return jsonify({"status": "error", "message": str(e)})
 
 # to get user data from db from previous questionnaires, have it ready for use/update
@@ -215,5 +228,48 @@ def get_user_preferences():
         print("Error with get recommend")
         import traceback
         traceback.print_exc() # more debugging :(
+        return jsonify({"status": "error", "message": str(e)})
 
+@rec_bp.route('/recommendationToDB', methods=['POST'])
+def recommendations_to_db():
+    try:
+        print("Request received")
+
+        auth_header = request.headers.get("Authorization")
+        if not auth_header:
+            print("Error: Missing token")
+            return jsonify({"status": "error", "message": "Missing token"}), 401
+
+        token = auth_header.split(" ")[1]
+        print(token)
+
+        response = supabase.auth.get_user(jwt=token)
+        user_id = response.user.id
+
+        user_recommendations = request.get_json()  # data will be given from android app | user_data json will be new column to public.profiles
+        if not user_recommendations:
+            print("No data received from Android")
+            return jsonify({"status": "error", "message": "No recommendation data received"}), 400
+
+        print(f"Data from Android for user {user_id}: {user_recommendations}")
+
+        supabase.postgrest.auth(token)
+
+        data_for_insert = {
+            "user_id": user_id,
+            "recommendations": user_recommendations
+        }
+
+        response = supabase.table('recommendation_history').insert(data_for_insert).execute()
+
+        return jsonify({
+            "status": "success",
+            "message": "Recommendations posted successfully"
+            #,"data": response.data
+        }), 200
+
+    except Exception as e:
+        print("Failed to post recommendations to database")
+        import traceback
+        traceback.print_exc()
         return jsonify({"status": "error", "message": str(e)})
