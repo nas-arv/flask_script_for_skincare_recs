@@ -15,13 +15,12 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL_PATH = os.path.join(BASE_DIR, "data", "best_model.pth")
 ENCODERS_PATH = os.path.join(BASE_DIR, "data", "label_encoders.joblib")
 SCALER_PATH = os.path.join(BASE_DIR, "data", "scaler.joblib")
-CSV_PATH = os.path.join(BASE_DIR, "data", "product_info_edited.csv")
+CSV_PATH = os.path.join(BASE_DIR, "data", "skincaredataset_condensed.csv")
 
 rec_bp = Blueprint('recommendations', __name__)
 
 # taken manually from colab
-# sparse_feature_sizes = [15, 5, 1845, 129, 1340, 10, 24] # the ones for sdcnv3
-sparse_feature_sizes = [15, 6, 1837, 130, 1337, 11, 25] # it had crisis idk, for quantum dcn
+sparse_feature_sizes = [15, 6, 1837, 130, 1337, 11, 25]
 
 model = QuantumDCNAutoInt_v2(vocab_sizes=sparse_feature_sizes,
                              num_dense=7,
@@ -41,10 +40,7 @@ scaler = joblib.load('data/scaler.joblib')
 sparse_features = ['skin_tone', 'skin_type', 'product_name', 'brand_name', 'highlights', 'secondary_category', 'tertiary_category']
 dense_features = ['total_feedback_count', 'total_neg_feedback_count', 'total_pos_feedback_count', 'price_usd', 'loves_count', 'reviews', 'size']
 
-# todo: imported the skincaredataset.csv here (the reviews one). see if it would be better for use here instead
-products = pd.read_csv("data/product_info_edited.csv")
-
-# user_id = ""
+products = pd.read_csv("data/skincaredataset_condensed.csv")
 
 # function for translating
 def transform_for_inference(df):
@@ -147,7 +143,7 @@ def recommend():
         for feat in sparse_features:
             if feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights'] and feat in user_data:
                 temp_df[feat] = str(user_data[feat]) # todo: glue the user data here for better ordering?
-            if feat in filtered_products.columns:
+            elif feat in filtered_products.columns:
                 temp_df[feat] = filtered_products[feat].astype(str)
             else:
                 temp_df[feat] = 'missing'
@@ -156,7 +152,7 @@ def recommend():
         for feat in dense_features:
             if feat in ['price_usd'] and feat in user_data:
                 temp_df[feat] = float(user_data[feat]) # todo: glue the user data here for better ordering?
-            if feat in filtered_products.columns:
+            elif feat in filtered_products.columns:
                 temp_df[feat] = pd.to_numeric(filtered_products[feat], errors='coerce').fillna(0.0)
             else:
                 temp_df[feat] = 0.0

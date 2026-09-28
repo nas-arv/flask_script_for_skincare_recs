@@ -48,7 +48,7 @@ def get_products():
         products_to_browse = response.data
 
         if user_id and products_to_browse:
-            product_ids = [p['id'] for p in products_to_browse]
+            product_ids = [p['product_id'] for p in products_to_browse]
 
             fav_response = (
                 supabase.table('user_favorites')
@@ -83,7 +83,8 @@ def get_single_product(product_id):
         response = (
             supabase.table('products')
             .select("product_name")
-            .eq('id', product_id)
+            .eq('product_id', product_id)
+            .limit(1)
             .execute()
         )
 
