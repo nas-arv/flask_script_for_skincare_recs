@@ -1,6 +1,4 @@
 import os
-from http.cookiejar import request_port
-import jwt
 from flask import Blueprint, jsonify, request
 import pandas as pd
 from config import supabase
@@ -8,8 +6,6 @@ from config import supabase
 products_bp = Blueprint('products', __name__)
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CSV_PATH = os.path.join(BASE_DIR, "data", "product_info_edited.csv")
-products = pd.read_csv(CSV_PATH)
 
 @products_bp.route('/products', methods=['GET'])
 def get_products():
@@ -47,23 +43,23 @@ def get_products():
         response = query.range(start_row, end_row).execute()
         products_to_browse = response.data
 
-        if user_id and products_to_browse:
-            product_ids = [p['product_id'] for p in products_to_browse]
-
-            fav_response = (
-                supabase.table('user_favorites')
-                .select('product_id')
-                .eq('user_id', user_id)
-                .in_('product_id', product_ids)
-                .execute()
-            )
-            favorites_ids = {fav['product_id'] for fav in fav_response.data}
-
-            for product in products_to_browse:
-                product['is_favorite'] = product['id'] in favorites_ids
-        else:
-            for product in products_to_browse:
-                product['is_favorite'] = False
+        # if user_id and products_to_browse:
+        #     product_ids = [p['product_id'] for p in products_to_browse]
+        #
+        #     fav_response = (
+        #         supabase.table('user_favorites')
+        #         .select('product_id')
+        #         .eq('user_id', user_id)
+        #         .in_('product_id', product_ids)
+        #         .execute()
+        #     )
+        #     favorites_ids = {fav['product_id'] for fav in fav_response.data}
+        #
+        #     for product in products_to_browse:
+        #         product['is_favorite'] = product['product_id'] in favorites_ids
+        # else:
+        #     for product in products_to_browse:
+        #         product['is_favorite'] = False
 
         print(f"Fetched {len(products_to_browse)} products from supabase (User: {user_id or 'Guest'})")
 
@@ -92,16 +88,8 @@ def get_single_product(product_id):
         if not db_records:
             return jsonify({"status": "error", "message": "Product ID was not found in database"})
 
-        target_product_name = db_records[0].get('product_name') # get the product name string
-
-        matched_rows = products[products['product_name'] == target_product_name] # search it in the df
-
-        if matched_rows.empty:
-            return jsonify({"status": "error", "message": "Product details were not found"})
-
-        product_details = matched_rows.iloc[0].to_dict() # get the dict for that row content
-
-        product_details['id'] = product_id # to keep the id reference
+        product_details = db_records[0]
+        product_details['product_id'] = product_id # keep id reference
 
         return jsonify(product_details) # return complete record to retrofit caller
 
@@ -189,7 +177,7 @@ def get_favorites():
         start_row = (page - 1) * per_page
         end_row = start_row + per_page - 1
 
-        query = supabase.table('products').select("*").in_('id', favorite_ids)
+        query = supabase.table('products').select("*").in_('product_id', favorite_ids)
 
         if search_query:
             query = query.or_(f"product_name.ilike.%{search_query}%, brand_name.ilike.%{search_query}%")

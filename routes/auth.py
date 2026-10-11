@@ -1,4 +1,5 @@
 from flask import Blueprint, request, jsonify
+from supabase import AuthApiError
 from config import supabase
 
 auth_bp = Blueprint('auth', __name__)
@@ -16,14 +17,14 @@ def login():
                 "message": "Email and password are required"
             })
 
-        response = supabase.auth.sign_in_with_password(
+        response = supabase.auth.sign_in_with_password( #auth_client?
             {
                 "email": email,
                 "password": password
             }
         )
 
-        print(response.session)
+        # print(response.session) # delete later, keep only for testing
 
         if response.user is None:
             return jsonify({
@@ -88,3 +89,20 @@ def register():
     except Exception as e:
         print(f"REGISTRATION ERROR: {str(e)}")
         return jsonify({"status": "error", "message": str(e)}), 500
+
+# for authenticating in the recs, perhaps for future use
+def authenticate():
+    header = request.headers.get('Authorization', "")
+    token = header.split(" ")[1] if header.startswith("Bearer ") else ""
+    if not token:
+        return None, None, (jsonify({"status": "error", "message": "Missing token"}), 401)
+
+    try:
+        user = supabase.auth.get_user(jwt=token)
+    except AuthApiError:
+        user = None
+
+    if user is None:
+        return None,None, (jsonify({"status": "error", "message": "Invalid or expired token"}), 401)
+
+    return user.id, token, None

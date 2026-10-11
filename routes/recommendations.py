@@ -8,6 +8,8 @@ from dotenv import load_dotenv
 from config import supabase
 import os
 
+from routes.auth import authenticate
+
 load_dotenv()
 
 # todo: make sure the recs work, also: transfer connection with db here - done for android, semi-pending for recommendations
@@ -15,9 +17,14 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL_PATH = os.path.join(BASE_DIR, "data", "best_model.pth")
 ENCODERS_PATH = os.path.join(BASE_DIR, "data", "label_encoders.joblib")
 SCALER_PATH = os.path.join(BASE_DIR, "data", "scaler.joblib")
-CSV_PATH = os.path.join(BASE_DIR, "data", "skincaredataset_condensed.csv")
 
 rec_bp = Blueprint('recommendations', __name__)
+
+sparse_features = ['skin_tone', 'skin_type', 'product_name', 'brand_name', 'highlights', 'secondary_category', 'tertiary_category']
+dense_features = ['total_feedback_count', 'total_neg_feedback_count', 'total_pos_feedback_count', 'price_usd', 'loves_count', 'reviews', 'size']
+
+encoders = joblib.load(ENCODERS_PATH)
+scaler = joblib.load(SCALER_PATH)
 
 # taken manually from colab
 sparse_feature_sizes = [15, 6, 1837, 130, 1337, 11, 25]
@@ -34,14 +41,6 @@ model.load_state_dict(
 )
 model.eval()
 
-encoders = joblib.load('data/label_encoders.joblib')
-scaler = joblib.load('data/scaler.joblib')
-
-sparse_features = ['skin_tone', 'skin_type', 'product_name', 'brand_name', 'highlights', 'secondary_category', 'tertiary_category']
-dense_features = ['total_feedback_count', 'total_neg_feedback_count', 'total_pos_feedback_count', 'price_usd', 'loves_count', 'reviews', 'size']
-
-products = pd.read_csv("data/skincaredataset_condensed.csv")
-
 # function for translating
 def transform_for_inference(df):
     for feat, le in encoders.items():
@@ -50,7 +49,6 @@ def transform_for_inference(df):
             df[feat] = df[feat].apply(lambda x: le.transform([x])[0]
                                       if x in le.classes_
                                       else le.transform(['__unknown__'])[0])
-            # df[feat] = df[feat].astype(int)
     # scale dense
     df[dense_features] = scaler.transform(df[dense_features])
     return df
@@ -68,7 +66,11 @@ def prepare_inputs(df):
 def recommend():
     try:
         print("Request received")
+        # user_id, token, error = authenticate()
+        # if error:
+        #     return error
 
+        # todo: replace the below with the above?
         auth_header = request.headers.get("Authorization")
         if not auth_header:
             print("Error: Missing token")
@@ -79,30 +81,17 @@ def recommend():
 
         response = supabase.auth.get_user(jwt=token)
         user_id = response.user.id
+        supabase.postgrest.auth(token)
 
-        user_data = request.json  # data will be given from android app | user_data json will be new column to public.profiles
+        user_data = request.get_json(silent=True)  # data will be given from android app | user_data json will be new column to public.profiles
         print(f"Data from Android: {user_data}")
         if not user_data:
             print("No data received from Android")
-
-        supabase.postgrest.auth(token)
 
         supabase.table('profiles').update({"user_data": user_data}).eq('id', user_id).execute()
 
         # filter by product type user wants
         requested_type = user_data.get('secondary_category', '')
-        # filtered_products = products[products['secondary_category'].str.contains(
-        #     requested_type, case=False, na=False
-        # )].copy()
-
-        # todo: replace with above filtered products with:
-        # products_response = (
-        #     supabase.table("products")
-        #     .select("*")
-        #     .ilike("secondary_category", f"%{requested_type}")
-        #     .limit(500)
-        #     .execute()
-        # )
 
         # todo: or this, for extra filtering using selected highlights/price
         query = supabase.table("products").select("*")
@@ -131,27 +120,23 @@ def recommend():
             print("No products found for category:", requested_type)
             return jsonify({"status": "error", "message": "No products found in this category"})
 
-        # add user answers to rows
-        # put other columns that are user decided
-        # todo: possibly replace this line with the if statements in the loops below
-        # for feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights', 'price_usd']:
-        #     filtered_products[feat] = user_data[feat]
-
         # to solve the key errors that come from the two csv differences in columns
         temp_df = pd.DataFrame(index=filtered_products.index)
         # for sparse features differences
         for feat in sparse_features:
             if feat in ['skin_tone', 'skin_type', 'secondary_category', 'highlights'] and feat in user_data:
-                temp_df[feat] = str(user_data[feat]) # todo: glue the user data here for better ordering?
+                temp_df[feat] = str(user_data[feat])
             elif feat in filtered_products.columns:
                 temp_df[feat] = filtered_products[feat].astype(str)
+            elif feat in user_data:
+                temp_df[feat] = str(user_data[feat])
             else:
                 temp_df[feat] = 'missing'
 
         # for dense features differences
         for feat in dense_features:
-            if feat in ['price_usd'] and feat in user_data:
-                temp_df[feat] = float(user_data[feat]) # todo: glue the user data here for better ordering?
+            if feat in user_data:
+                temp_df[feat] = float(user_data[feat])
             elif feat in filtered_products.columns:
                 temp_df[feat] = pd.to_numeric(filtered_products[feat], errors='coerce').fillna(0.0)
             else:
@@ -166,12 +151,19 @@ def recommend():
         # model prediction
         with torch.no_grad():
             logits, _ = model(sparse_tensor, dense_tensor)
-            probabilities = torch.sigmoid(logits).cpu().numpy()
+            probabilities = torch.sigmoid(logits).cpu().numpy().flatten()
 
         # rank, format results
         filtered_products['score'] = probabilities
-
         top_5 = filtered_products.sort_values(by='score', ascending=False).head(5)
+
+        # print scores to take a look
+        print("\nTop 5 match scores")
+        for _, row in top_5.iterrows():
+            print(
+                f"Product: {row['product_name']} | Brand: {row['brand_name']} | Score: {float(row['score']):.4f} ({row['score'] * 100:.1f}%)")
+        print("--------------------------\n")
+
         results = top_5[['product_name', 'brand_name', 'highlights']].astype(str).to_dict(orient='records')
         print(results)
 
@@ -187,6 +179,11 @@ def recommend():
 @rec_bp.route('/recommend', methods=['GET'])
 def get_user_preferences():
     try:
+        # user_id, token, error = authenticate()
+        # if error:
+        #     return error
+
+        # todo: replace the below with the above?
         auth_header = request.headers.get("Authorization")
         if not auth_header:
             print("Error: Missing token")
@@ -197,6 +194,7 @@ def get_user_preferences():
 
         response = supabase.auth.get_user(jwt=token)
         user_id = response.user.id
+        supabase.postgrest.auth(token)
 
         if not user_id:
             return jsonify({
@@ -204,13 +202,21 @@ def get_user_preferences():
                 "message": "User_id not found"
             })
 
-        response = supabase.table('profiles').select('user_data').eq('id', user_id).execute()
+        # response = db_as(token).table('profiles').select('user_data').eq('id', user_id).limit(1).execute()
+        # todo: replace the below with the above?
+        response = (
+            supabase.table('profiles')
+            .select('user_data')
+            .eq('id', user_id)
+            .limit(1)
+            .execute()
+        )
 
-        if not response.data or len(response.data) == 0:
+        if not response.data:
             return jsonify({
                 "status": "error",
                 "message": "No user preferences found for this user id"
-            })
+            }), 404
 
         user_data = response.data[0].get('user_data')
 
@@ -224,13 +230,17 @@ def get_user_preferences():
         print("Error with get recommend")
         import traceback
         traceback.print_exc() # more debugging :(
-        return jsonify({"status": "error", "message": str(e)})
+        return jsonify({"status": "error", "message": str(e)}), 500
 
 @rec_bp.route('/recommendationToDB', methods=['POST'])
 def recommendations_to_db():
     try:
         print("Request received")
+        # user_id, token, error = authenticate()
+        # if error:
+        #     return error
 
+        # todo: replace the below with the above?
         auth_header = request.headers.get("Authorization")
         if not auth_header:
             print("Error: Missing token")
@@ -241,27 +251,29 @@ def recommendations_to_db():
 
         response = supabase.auth.get_user(jwt=token)
         user_id = response.user.id
+        supabase.postgrest.auth(token)
 
-        user_recommendations = request.get_json()  # data will be given from android app | user_data json will be new column to public.profiles
+        user_recommendations = request.get_json(silent=True)  # data will be given from android app | user_data json will be new column to public.profiles
         if not user_recommendations:
             print("No data received from Android")
             return jsonify({"status": "error", "message": "No recommendation data received"}), 400
 
-        print(f"Data from Android for user {user_id}: {user_recommendations}")
+        print(f"Data from Android for user {user_id}: {user_recommendations}") # for test, remove later
 
-        supabase.postgrest.auth(token)
+        # db_as(token).table('recommendation_history').insert({
+        #     "user_id": user_id,
+        #     "recommendations": user_recommendations
+        # })
 
-        data_for_insert = {
+        # todo: replace the below with the above?
+        supabase.table('recommendation_history').insert({
             "user_id": user_id,
             "recommendations": user_recommendations
-        }
-
-        response = supabase.table('recommendation_history').insert(data_for_insert).execute()
+        }).execute()
 
         return jsonify({
             "status": "success",
             "message": "Recommendations posted successfully"
-            #,"data": response.data
         }), 200
 
     except Exception as e:
