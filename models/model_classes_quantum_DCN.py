@@ -10,10 +10,6 @@ device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 print(f"Flask is running on: {device}")
 
 # -------------------------
-# Model components
-# -------------------------
-
-# -------------------------
 # Model building blocks
 # -------------------------
 class QuantumEmbedding(nn.Module):
@@ -246,12 +242,8 @@ class QuantumDCNAutoInt_v2(nn.Module):
                     nn.Linear(128, 64),
                     nn.ReLU(),
                     nn.Dropout(dropout),
-
                     nn.Linear(64, 1),
-
                 )
-
-
 
         for m in self.classifier:
             if isinstance(m, nn.Linear):

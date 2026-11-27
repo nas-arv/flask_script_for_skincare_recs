@@ -28,6 +28,7 @@ def login():
 
         if response.user is None:
             return jsonify({
+
                 "status": "error",
                 "message": "Invalid email or password"
             }), 400
