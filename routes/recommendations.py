@@ -107,8 +107,8 @@ def recommend():
         # if user_data.get('highlights'): # del
         #     query = query.ilike("highlights", f"%{user_data['highlights']}%") # del
 
-        if user_data.get('max_price'):
-            query = query.lte("price_usd", float(user_data['max_price']))
+        if user_data.get('price_usd'):
+            query = query.lte("price_usd", float(user_data['price_usd']))
 
         products_response = query.limit(2000).execute()
 
@@ -169,10 +169,10 @@ def recommend():
         print("\nTop 5 match scores")
         for _, row in top_5.iterrows():
             print(
-                f"Product: {row['product_name']} | Brand: {row['brand_name']} | Score: {float(row['score']):.4f} ({row['score'] * 100:.1f}%)")
+                f"Product: {row['product_name']} | Brand: {row['brand_name']} | Price: {float(row['price_usd']):.2f} | Score: {float(row['final_score']):.4f} ({row['final_score'] * 100:.1f}%)")
         print("--------------------------\n")
 
-        results = top_5[['product_name', 'brand_name', 'highlights']].astype(str).to_dict(orient='records')
+        results = top_5[['product_name', 'brand_name', 'highlights', 'price_usd']].astype(str).to_dict(orient='records')
         print(results)
 
         return jsonify({"status": "success", "recommendations": results})

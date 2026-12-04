@@ -15,12 +15,12 @@ def login():
             return jsonify({
                 "status": "error",
                 "message": "Email and password are required"
-            })
+            }), 400
 
         response = supabase.auth.sign_in_with_password( #auth_client?
             {
                 "email": email,
-                "password": password
+                "password": password,
             }
         )
 
@@ -28,7 +28,6 @@ def login():
 
         if response.user is None:
             return jsonify({
-
                 "status": "error",
                 "message": "Invalid email or password"
             }), 400
@@ -40,7 +39,7 @@ def login():
             "user": {
                 "id": response.user.id,
                 "email": response.user.email,
-                "jwt": response.session.access_token
+                "jwt": response.session.access_token,
             }
         })
 
@@ -77,6 +76,11 @@ def register():
                 "status": "error",
                 "message": "Registration failed - please check the credentials"
             }), 400
+
+        supabase.table("profiles").upsert({
+            "id": response.user.id,
+            "username": username
+        }).execute()
 
         return jsonify({
             "status": "success",
