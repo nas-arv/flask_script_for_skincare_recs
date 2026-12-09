@@ -77,11 +77,6 @@ def register():
                 "message": "Registration failed - please check the credentials"
             }), 400
 
-        supabase.table("profiles").upsert({
-            "id": response.user.id,
-            "username": username
-        }).execute()
-
         return jsonify({
             "status": "success",
             "message": "User registered successfully",

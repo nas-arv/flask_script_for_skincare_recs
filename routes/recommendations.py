@@ -3,7 +3,7 @@ import torch
 from flask import request, jsonify, Blueprint
 import joblib
 import numpy as np
-from models.model_classes_corrected_quantum import QuantumDCNAutoInt_v2, device
+from models.model_classes_phdc_net import QuantumDCNAutoInt_v2, device
 from dotenv import load_dotenv
 from config import supabase
 import os
@@ -33,10 +33,10 @@ sparse_feature_sizes = [15, 6, 1837, 130, 1337, 11, 25]
 
 model = QuantumDCNAutoInt_v2(vocab_sizes=sparse_feature_sizes,
                              num_dense=7,
-                             embedding_dim=32,
-                             num_heads=2,
+                             embedding_dim=36,
+                             num_heads=12,
                              dropout=0.1,
-                             moe_experts=4).to(device)
+                             moe_experts=8).to(device)
 
 model.load_state_dict(
     torch.load(MODEL_PATH, map_location=device)

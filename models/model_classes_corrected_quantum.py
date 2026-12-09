@@ -1,17 +1,10 @@
 import math
-import random
-import os
-import pandas as pd
 import numpy as np
 from typing import List
 
 import torch
 import torch.nn as nn
-from torch.utils.data import Dataset, DataLoader
-
-from sklearn.model_selection import train_test_split
-from sklearn.preprocessing import LabelEncoder, StandardScaler
-from sklearn.metrics import roc_auc_score, log_loss, accuracy_score
+from torch.utils.data import Dataset
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 print(f"Flask is running on: {device}")
